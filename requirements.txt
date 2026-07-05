@@ -1,0 +1,18 @@
+# Core dependencies (required for the default offline path)
+pydantic>=2.0
+pandas>=2.0
+pyspark>=3.5
+
+# --- Optional extras ---
+# Local transformer inference on CPU (LLM_BACKEND=transformers):
+#   pip install transformers torch --extra-index-url https://download.pytorch.org/whl/cpu
+#
+# Schema-constrained generation, mirroring the course (LLM_BACKEND=outlines):
+#   pip install outlines torch --extra-index-url https://download.pytorch.org/whl/cpu
+#
+# API backends (LLM_BACKEND=openai or =anthropic, keys read from the environment):
+#   pip install openai
+#   pip install anthropic
+#
+# Tests:
+#   pip install pytest

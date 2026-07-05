@@ -1,0 +1,22 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.env
+.DS_Store
+
+# Pipeline and Spark outputs
+data/extracted.jsonl
+data/spark_out/
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Model and HF caches
+.cache/
+hf_cache/
+.huggingface/
+transformers_cache/
+
+.ipynb_checkpoints/
+.pytest_cache/
