@@ -4,8 +4,9 @@
 
 Runs stage 1 (simple transformers inference), stage 2 (schema-enforced
 structured output), and stage 3 (LLM classification at scale on Spark) in
-sequence with the selected backend. Defaults to the offline backend so it works
-with no API key and no model download.
+sequence with the selected backend. Defaults to a real Hugging Face transformer
+(distilbert SST-2) on CPU; set LLM_BACKEND=offline for the network-free
+keyword fallback.
 """
 
 from __future__ import annotations

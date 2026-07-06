@@ -7,11 +7,15 @@ label out) while making the backend pluggable and, by default, fully offline.
 
 Backends, selected by the ``LLM_BACKEND`` environment variable:
 
+* ``transformers``: a real Hugging Face transformer sentiment pipeline running
+  on CPU (distilbert-base-uncased-finetuned-sst-2-english), the runnable
+  analogue of the course's text-generation model. This is the DEFAULT so the
+  pipeline performs genuine LLM sentiment analysis out of the box. Requires
+  transformers and torch, and downloads the model (~268 MB) on first use.
 * ``offline``: deterministic keyword rules. No model, no token, no network.
-  This is the default so every stage always runs.
-* ``transformers``: a small local Hugging Face sentiment pipeline on CPU
-  (distilbert SST-2), the lightweight analogue of the course's text-generation
-  model. Requires transformers and torch.
+  Used as an explicit fallback (``LLM_BACKEND=offline``) so CI without network
+  access and machines without the transformer stack still run every stage.
+* ``outlines``: schema-constrained generation with a small CPU model.
 * ``openai`` / ``anthropic``: optional API backends. Keys are read from the
   environment and never hardcoded, unlike the course's inline HF token.
 
@@ -22,6 +26,7 @@ from __future__ import annotations
 
 import os
 import re
+from functools import lru_cache
 from typing import Protocol
 
 from .schema import Sentiment, sentiment_json_schema
@@ -118,26 +123,55 @@ class OfflineRuleClassifier:
         return Sentiment.NEGATIVE.value if score < 0 else Sentiment.POSITIVE.value
 
 
+DEFAULT_TRANSFORMER_MODEL = "distilbert-base-uncased-finetuned-sst-2-english"
+
+
+@lru_cache(maxsize=2)
+def _load_sentiment_pipeline(model: str):
+    """Build and cache a Hugging Face sentiment pipeline once per process.
+
+    The pipeline (and therefore the model weights) is loaded lazily on first use
+    and cached for the lifetime of the process. Under Spark this runs inside each
+    executor, so the model is constructed once per worker and reused for every
+    row that worker handles, mirroring the course's per-worker model loader.
+
+    Args:
+        model: Hugging Face model id to load for ``sentiment-analysis``.
+
+    Returns:
+        A ready-to-call transformers sentiment pipeline pinned to CPU.
+
+    Raises:
+        RuntimeError: If ``transformers``/``torch`` are not installed.
+    """
+    try:
+        from transformers import pipeline
+    except ImportError as exc:  # pragma: no cover - only without deps installed
+        raise RuntimeError(
+            "transformers backend requires 'transformers' and 'torch'. "
+            "Install the CPU stack with: "
+            "pip install torch --index-url https://download.pytorch.org/whl/cpu "
+            "&& pip install transformers"
+        ) from exc
+    # device=-1 pins inference to CPU so the job runs anywhere, no GPU required.
+    return pipeline("sentiment-analysis", model=model, device=-1)
+
+
 class TransformersClassifier:
-    """Small local Hugging Face sentiment pipeline on CPU.
+    """Real Hugging Face transformer sentiment pipeline running on CPU.
 
     This is the runnable-anywhere analogue of the course's Mistral-7B
-    text-generation classifier: a distilled SST-2 model that fits on CPU and
-    needs no GPU or gated-model token.
+    text-generation classifier: a distilled BERT fine-tuned on SST-2 that fits on
+    CPU and needs no GPU or gated-model token. It is the default backend, so the
+    pipeline performs genuine LLM sentiment analysis out of the box.
     """
 
     name = "transformers"
 
-    def __init__(self, model: str = "distilbert-base-uncased-finetuned-sst-2-english") -> None:
-        """Load the sentiment pipeline, raising a clear error if deps are absent."""
-        try:
-            from transformers import pipeline
-        except ImportError as exc:  # pragma: no cover - only without deps installed
-            raise RuntimeError(
-                "transformers backend requires 'transformers' and 'torch'. "
-                "Install with: pip install transformers torch"
-            ) from exc
-        self._pipeline = pipeline("sentiment-analysis", model=model)
+    def __init__(self, model: str = DEFAULT_TRANSFORMER_MODEL) -> None:
+        """Bind to a cached sentiment pipeline, loading it on first use."""
+        self._model = model
+        self._pipeline = _load_sentiment_pipeline(model)
 
     def classify(self, text: str) -> str:
         """Return the model's label, mapped to the course two-class enum."""
@@ -235,7 +269,9 @@ def get_classifier(name: str | None = None) -> Classifier:
 
     Args:
         name: Explicit backend name. When ``None``, ``LLM_BACKEND`` is read,
-            defaulting to ``offline``.
+            defaulting to ``transformers`` so the pipeline runs a real Hugging
+            Face transformer. Set ``LLM_BACKEND=offline`` for the network-free
+            keyword fallback used in CI.
 
     Returns:
         A classifier implementing the ``Classifier`` protocol.
@@ -243,7 +279,7 @@ def get_classifier(name: str | None = None) -> Classifier:
     Raises:
         ValueError: If the backend name is not recognized.
     """
-    resolved = (name or os.environ.get("LLM_BACKEND", "offline")).strip().lower()
+    resolved = (name or os.environ.get("LLM_BACKEND", "transformers")).strip().lower()
     if resolved == "offline":
         return OfflineRuleClassifier()
     if resolved == "transformers":

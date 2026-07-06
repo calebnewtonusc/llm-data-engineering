@@ -1,14 +1,19 @@
-# Core dependencies (required for the default offline path)
+# Core dependencies
 pydantic>=2.0
 pandas>=2.0
 pyspark>=3.5
 
+# Default LLM sentiment backend: a real Hugging Face transformer on CPU.
+# Install the CPU torch wheel explicitly so no CUDA build is pulled in:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+transformers>=4.40
+torch>=2.0
+
 # --- Optional extras ---
-# Local transformer inference on CPU (LLM_BACKEND=transformers):
-#   pip install transformers torch --extra-index-url https://download.pytorch.org/whl/cpu
+# Network-free fallback needs nothing beyond core (LLM_BACKEND=offline).
 #
 # Schema-constrained generation, mirroring the course (LLM_BACKEND=outlines):
-#   pip install outlines torch --extra-index-url https://download.pytorch.org/whl/cpu
+#   pip install outlines
 #
 # API backends (LLM_BACKEND=openai or =anthropic, keys read from the environment):
 #   pip install openai

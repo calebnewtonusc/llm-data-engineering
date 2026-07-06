@@ -79,10 +79,21 @@ def build_spark(app_name: str = "ReviewsClassifier") -> SparkSession:
     """
     # Pin driver and worker to this exact interpreter so Spark does not pick up a
     # different Python from the shell environment and fail on a version mismatch.
-    # Pin driver and worker to this exact interpreter so Spark does not pick up a
-    # different Python from the shell environment and fail on a version mismatch.
     os.environ["PYSPARK_PYTHON"] = sys.executable
     os.environ["PYSPARK_DRIVER_PYTHON"] = sys.executable
+    # Ensure a JVM is discoverable; fall back to the macOS java_home helper when
+    # JAVA_HOME is not already exported (Spark needs a JDK on the PATH).
+    if not os.environ.get("JAVA_HOME"):
+        try:
+            import subprocess
+
+            detected = subprocess.run(
+                ["/usr/libexec/java_home"], capture_output=True, text=True, check=False
+            ).stdout.strip()
+            if detected:
+                os.environ["JAVA_HOME"] = detected
+        except Exception:  # pragma: no cover - non-macOS or no helper present
+            pass
     return (
         SparkSession.builder.appName(app_name)
         .master(os.environ.get("SPARK_MASTER", "local[*]"))

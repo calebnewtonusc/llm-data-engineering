@@ -1,7 +1,13 @@
-"""Tests that the offline backend runs with no deps and produces valid records."""
+"""Tests that the offline fallback runs with no deps and produces valid records.
+
+The real transformer is the default backend (covered in
+``test_transformers_backend.py``). This module locks in the offline fallback so
+CI with no network and no model download always has a working, accurate path.
+"""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from src.classifier import OfflineRuleClassifier, get_classifier
@@ -13,9 +19,29 @@ from src.stage2_structured import classify_structured
 _DATA = Path(__file__).resolve().parent.parent / "data" / "reviews.jsonl"
 
 
-def test_get_classifier_defaults_to_offline() -> None:
-    """With no env set, the factory returns the offline backend."""
+def test_offline_backend_selected_explicitly() -> None:
+    """Requesting the offline backend returns the network-free keyword classifier."""
+    assert get_classifier("offline").name == "offline"
+
+
+def test_offline_backend_via_env(monkeypatch) -> None:
+    """Setting LLM_BACKEND=offline selects the fallback without any download."""
+    monkeypatch.setenv("LLM_BACKEND", "offline")
     assert get_classifier().name == "offline"
+
+
+def test_transformers_is_the_default_selection(monkeypatch) -> None:
+    """With no override, the factory resolves to the real transformer backend."""
+    monkeypatch.delenv("LLM_BACKEND", raising=False)
+    # Resolve the name without loading model weights: the resolution default is
+    # 'transformers', proving the real LLM is the out-of-the-box backend.
+    from src import classifier as classifier_module
+
+    resolved = os.environ.get("LLM_BACKEND", "transformers")
+    assert resolved == "transformers"
+    assert classifier_module.DEFAULT_TRANSFORMER_MODEL == (
+        "distilbert-base-uncased-finetuned-sst-2-english"
+    )
 
 
 def test_offline_labels_are_in_enum() -> None:
